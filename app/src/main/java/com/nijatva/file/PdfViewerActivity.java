@@ -68,13 +68,13 @@ public class PdfViewerActivity extends Activity {
                 pfd = ParcelFileDescriptor.open(new File(path), ParcelFileDescriptor.MODE_READ_ONLY);
                 renderer = new PdfRenderer(pfd);
                 totalPages = renderer.getPageCount();
-                int count = Math.min(totalPages, 40);
+                int count = Math.min(totalPages, 12);
                 int targetW = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 20);
                 for (int i = 0; i < count; i++) {
                     PdfRenderer.Page page = renderer.openPage(i);
                     float scale = targetW / (float) page.getWidth();
                     int h = Math.max(1, (int) (page.getHeight() * scale));
-                    Bitmap bm = Bitmap.createBitmap(targetW, h, Bitmap.Config.ARGB_8888);
+                    Bitmap bm = Bitmap.createBitmap(targetW, h, Bitmap.Config.RGB_565);
                     bm.eraseColor(Color.WHITE);
                     page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                     page.close();
@@ -89,7 +89,7 @@ public class PdfViewerActivity extends Activity {
                         lp.setMargins(0, 0, 0, Ui.dp(this, 10));
                         iv.setLayoutParams(lp);
                         pages.addView(iv);
-                        status.setText("Page " + index + " of " + Math.min(totalPages, 40));
+                        status.setText("Page " + index + " of " + Math.min(totalPages, 12));
                     });
                     made++;
                 }

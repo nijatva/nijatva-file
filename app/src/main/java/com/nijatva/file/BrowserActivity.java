@@ -11,6 +11,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Window;
+import android.app.Dialog;
 import android.os.Build;
 import android.graphics.drawable.Icon;
 import android.content.pm.ShortcutManager;
@@ -34,6 +37,7 @@ import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -158,9 +162,19 @@ public class BrowserActivity extends Activity {
         }
 
         sectionLabel = Ui.text(this, "All files", 13, MainActivity.BLUE, true);
-        sectionLabel.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 8));
         sectionLabel.setOnClickListener(v -> onBack());
-        root.addView(sectionLabel);
+
+        LinearLayout crumbRow = Ui.row(this);
+        crumbRow.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 8));
+        sectionLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        crumbRow.addView(sectionLabel);
+        long[] st = Fm.storage();
+        int usedPct = st[0] > 0 ? (int) ((st[0] - st[1]) * 100 / st[0]) : 0;
+        TextView pill = Ui.text(this, usedPct + "% USED", 11, MainActivity.SUB, true);
+        pill.setBackground(Ui.round(Ui.chipBg(this), 10, this, 0, 0));
+        pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        crumbRow.addView(pill);
+        root.addView(crumbRow);
 
         searchRow = Ui.col(this);
         searchRow.setBackgroundColor(MainActivity.CARD);
@@ -174,10 +188,14 @@ public class BrowserActivity extends Activity {
         searchInput.setInputType(InputType.TYPE_CLASS_TEXT);
         searchInput.setSingleLine(true);
         searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView clear = Ui.text(this, "\u2715", 15, MainActivity.SUB, false);
+        clear.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        clear.setOnClickListener(v -> { searchInput.setText(""); searchInput.requestFocus(); load(); });
         TextView go = Ui.text(this, "GO", 14, MainActivity.BLUE, true);
         go.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
         go.setOnClickListener(v -> doSearch());
         inputLine.addView(searchInput);
+        inputLine.addView(clear);
         inputLine.addView(go);
         searchRow.addView(inputLine);
         searchAllBox = new CheckBox(this);
@@ -214,7 +232,7 @@ public class BrowserActivity extends Activity {
         actionBar.setVisibility(View.GONE);
         actionBar.addView(action("Copy", v -> doCopy(false)));
         actionBar.addView(action("Move", v -> doCopy(true)));
-        actionBar.addView(action("Share", v -> doShare()));
+        actionBar.addView(action("Rename", v -> doRename()));
         actionBar.addView(action("ZIP", v -> doCompress()));
         actionBar.addView(action("Delete", v -> doDelete()));
         actionBar.addView(action("Close", v -> exitSelection()));
@@ -229,17 +247,27 @@ public class BrowserActivity extends Activity {
         if (items.isEmpty()) {
             LinearLayout empty = Ui.col(this);
             empty.setGravity(Gravity.CENTER);
-            TextView e = Ui.text(this, "\uD83D\uDCC1", 40, MainActivity.SUB, false);
-            e.setGravity(Gravity.CENTER);
-            TextView m = Ui.text(this, Fm.hasStorageAccess(this) ? "Nothing here" : "No files \u2014 grant file access", 15, MainActivity.SUB, false);
+            android.widget.ImageView e = new android.widget.ImageView(this);
+            e.setImageResource(R.drawable.ic_folder);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64));
+            e.setLayoutParams(elp);
+            TextView m = Ui.text(this, Fm.hasFullAccess(this) ? "Nothing here" : "No files \u2014 grant file access", 15, MainActivity.SUB, false);
             m.setGravity(Gravity.CENTER);
-            m.setPadding(0, Ui.dp(this, 10), 0, 0);
+            m.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 16));
             empty.addView(e);
             empty.addView(m);
+            if (!Fm.hasFullAccess(this)) {
+                TextView btn = Ui.text(this, "ALLOW ALL FILES", 13, 0xFF111111, true);
+                btn.setGravity(Gravity.CENTER);
+                btn.setBackground(Ui.round(MainActivity.BLUE, 22, this, 0, 0));
+                btn.setPadding(Ui.dp(this, 22), Ui.dp(this, 11), Ui.dp(this, 22), Ui.dp(this, 11));
+                btn.setOnClickListener(v -> Fm.requestAllFiles(this));
+                empty.addView(btn);
+            }
             holder.addView(empty);
             return;
         }
-        if (viewMode == 0) holder.addView(list);
+        if (viewMode == 0 || viewMode == 3) holder.addView(list);
         else {
             grid.setNumColumns(viewMode == 2 ? 2 : 3);
             holder.addView(grid);
@@ -322,6 +350,8 @@ public class BrowserActivity extends Activity {
     }
 
     private void load() {
+        Fm.foldersFirst = Store.foldersFirst(this);
+        try { Store.setLastDir(this, currentDir.getAbsolutePath()); } catch (Exception ignored) { }
         items.clear();
         selected.clear();
         selectionMode = false;
@@ -393,6 +423,7 @@ public class BrowserActivity extends Activity {
         it.file = f;
         String date = new SimpleDateFormat(Fm.datePattern(Store.dateFormat(this)), Locale.US).format(new Date(f.lastModified()));
         it.sub = (it.isDir ? folderCount(f) + " items" : Fm.fmtSize(this, f.length())) + "  |  " + date;
+            if (!it.isDir && !Store.showExt(this)) { int d = it.name.lastIndexOf('.'); if (d > 0) it.name = it.name.substring(0, d); }
         it.open = () -> {
             if (f.isDirectory()) { currentDir = f; category = -1; load(); }
             else openFile(f);
@@ -449,57 +480,173 @@ public class BrowserActivity extends Activity {
         pm.show();
     }
 
+    /** Amaze-style bottom sheet: View, Sort and hidden-files in one place. */
+    private void viewSortSheet() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet = Ui.col(this);
+        sheet.setBackground(Ui.round(MainActivity.CARD, 26, this, 0, 0));
+        sheet.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 20));
+
+        android.view.View grab = new android.view.View(this);
+        grab.setBackgroundColor(Ui.dividerColor(this));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 4));
+        glp.gravity = Gravity.CENTER_HORIZONTAL;
+        glp.bottomMargin = Ui.dp(this, 14);
+        sheet.addView(grab, glp);
+
+        // Apply to all folders
+        LinearLayout applyRow = Ui.row(this);
+        TextView al = Ui.text(this, "Apply to all folders", 15, MainActivity.TEXT, true);
+        al.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        CheckBox applyBox = new CheckBox(this);
+        applyBox.setChecked(true);
+        applyRow.addView(al);
+        applyRow.addView(applyBox);
+        sheet.addView(applyRow);
+
+        // View
+        sheet.addView(sheetTitle("View"));
+        final String[] views = {"List", "Grid", "Waterfall", "Compact"};
+        for (int i = 0; i < views.length; i++) {
+            final int idx = i;
+            sheet.addView(sheetOption(views[i], viewMode == idx, null, () -> {
+                viewMode = idx;
+                Store.setViewMode(this, idx);
+                renderView();
+                d.dismiss();
+            }));
+        }
+
+        // Sort
+        sheet.addView(sheetTitle("Sort"));
+        final String[] sorts = {"Date modified", "Name", "Size", "Type"};
+        for (int i = 0; i < sorts.length; i++) {
+            final int idx = i;
+            boolean sel = Store.sortBy(this) == idx;
+            sheet.addView(sheetOption(sorts[i], sel, sel ? (Store.sortAsc(this) ? "\u25B2" : "\u25BC") : null, () -> {
+                if (Store.sortBy(this) == idx) Store.setSortAsc(this, !Store.sortAsc(this));
+                else { Store.setSortBy(this, idx); Store.setSortAsc(this, true); }
+                load();
+                d.dismiss();
+            }));
+        }
+
+        // Others
+        sheet.addView(sheetTitle("Others"));
+        LinearLayout hiddenRow = Ui.row(this);
+        TextView hl = Ui.text(this, "Show hidden files", 15, MainActivity.TEXT, false);
+        hl.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        CheckBox hiddenBox = new CheckBox(this);
+        hiddenBox.setChecked(Store.showHidden(this));
+        hiddenBox.setOnCheckedChangeListener((b, v) -> { Store.setShowHidden(this, v); load(); });
+        hiddenRow.addView(hl);
+        hiddenRow.addView(hiddenBox);
+        hiddenRow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        sheet.addView(hiddenRow);
+
+        d.setContentView(sheet);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
+            w.setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+        d.show();
+    }
+
+    private TextView sheetTitle(String t) {
+        TextView v = Ui.text(this, t, 12, MainActivity.BLUE, true);
+        v.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        return v;
+    }
+
+    private LinearLayout sheetOption(String label, boolean selected, String suffix, final Runnable onClick) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        TextView radio = Ui.text(this, selected ? "\u25C9" : "\u25CB", 18, selected ? MainActivity.BLUE : MainActivity.SUB, false);
+        radio.setPadding(0, 0, Ui.dp(this, 12), 0);
+        row.addView(radio);
+        TextView name = Ui.text(this, label, 15, MainActivity.TEXT, selected);
+        name.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(name);
+        if (suffix != null) row.addView(Ui.text(this, suffix, 13, MainActivity.BLUE, true));
+        row.setOnClickListener(v -> onClick.run());
+        Ui.press(row);
+        return row;
+    }
+
     private void showMenu(View anchor) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add("Grid view");
-        pm.getMenu().add("Waterfall");
-        pm.getMenu().add("List view");
-        pm.getMenu().add("Edit");
-        pm.getMenu().add("Sort\u2026");
-        pm.getMenu().add("Search");
-        pm.getMenu().add("Select all");
-        pm.getMenu().add("Add to Home screen");
-        pm.getMenu().add("Batch rename");
-        pm.getMenu().add("Convert image");
-        pm.getMenu().add("Details");
-        pm.getMenu().add("Share");
-        pm.getMenu().add("Compress to ZIP");
-        pm.getMenu().add("Extract ZIP");
-        pm.getMenu().add("Open with");
-        pm.getMenu().add("Save as");
-        pm.getMenu().add("Paste here" + (clipboard.isEmpty() ? "" : " (" + clipboard.size() + ")"));
-        pm.getMenu().add("App Manager");
-        pm.getMenu().add("Storage analysis");
-        pm.getMenu().add("Default apps");
-        pm.getMenu().add("Recycle Bin");
-        pm.getMenu().add("Settings");
-        pm.setOnMenuItemClickListener(mi -> {
-            String t = mi.getTitle().toString();
-            if (t.equals("Grid view")) { viewMode = 1; Store.setViewMode(this, 1); renderView(); }
-            else if (t.equals("Waterfall")) { viewMode = 2; Store.setViewMode(this, 2); renderView(); }
-            else if (t.equals("List view")) { viewMode = 0; Store.setViewMode(this, 0); renderView(); }
-            else if (t.equals("Edit")) selectAll();
-            else if (t.equals("Sort\u2026")) sortDialog();
-            else if (t.equals("Search")) toggleSearch();
-            else if (t.equals("Select all")) selectAll();
-            else if (t.equals("Add to Home screen")) pinShortcut();
-            else if (t.equals("Batch rename")) batchRename();
-            else if (t.equals("Convert image")) convertImage();
-            else if (t.equals("Details")) showDetails();
-            else if (t.equals("Share")) doShare();
-            else if (t.equals("Compress to ZIP")) doCompress();
-            else if (t.equals("Extract ZIP")) doExtract();
-            else if (t.equals("Open with")) openWith();
-            else if (t.equals("Save as")) saveAs();
-            else if (t.startsWith("Paste here")) doPaste();
-            else if (t.equals("App Manager")) startActivity(new Intent(this, AppManagerActivity.class));
-            else if (t.equals("Storage analysis")) startActivity(new Intent(this, StorageAnalysisActivity.class));
-            else if (t.equals("Default apps")) startActivity(new Intent(this, MimeTypesActivity.class));
-            else if (t.equals("Recycle Bin")) startActivity(new Intent(this, RecycleBinActivity.class));
-            else if (t.equals("Settings")) startActivity(new Intent(this, FilesSettingsActivity.class));
-            return true;
-        });
-        pm.show();
+        final String[] items = {
+                "View & sort", "Edit", "Search", "Select all", "Add to Home screen",
+                "Batch rename", "Convert image", "Details", "Checksums", "Share",
+                "Compress to ZIP", "Extract ZIP", "Open with", "Open in Nijatva app",
+                "Save as", clipboard.isEmpty() ? "Paste here" : "Paste here (" + clipboard.size() + ")",
+                "App Manager", "Storage analysis", "Default apps", "Recycle Bin", "Settings"
+        };
+
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet = Ui.col(this);
+        sheet.setBackground(Ui.round(MainActivity.CARD, 26, this, 0, 0));
+        sheet.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 8));
+
+        android.view.View grab = new android.view.View(this);
+        grab.setBackgroundColor(Ui.dividerColor(this));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 4));
+        glp.gravity = Gravity.CENTER_HORIZONTAL;
+        glp.bottomMargin = Ui.dp(this, 6);
+        sheet.addView(grab, glp);
+
+        ScrollView sc = new ScrollView(this);
+        LinearLayout list = Ui.col(this);
+        for (final String label : items) {
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(this, 22), Ui.dp(this, 13), Ui.dp(this, 22), Ui.dp(this, 13));
+            TextView t = Ui.text(this, label, 15, MainActivity.TEXT, false);
+            t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(t);
+            row.setOnClickListener(v -> { d.dismiss(); onMenuAction(label); });
+            Ui.press(row);
+            list.addView(row);
+        }
+        sc.addView(list);
+        sheet.addView(sc);
+
+        d.setContentView(sheet);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
+            w.setLayout(LinearLayout.LayoutParams.MATCH_PARENT,
+                    (int) (getResources().getDisplayMetrics().heightPixels * 0.74));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        d.show();
+    }
+
+    private void onMenuAction(String t) {
+        if (t.equals("View & sort")) viewSortSheet();
+        else if (t.equals("Edit")) selectAll();
+        else if (t.equals("Search")) toggleSearch();
+        else if (t.equals("Select all")) selectAll();
+        else if (t.equals("Add to Home screen")) pinShortcut();
+        else if (t.equals("Batch rename")) batchRename();
+        else if (t.equals("Convert image")) convertImage();
+        else if (t.equals("Details")) showDetails();
+        else if (t.equals("Checksums")) showChecksums();
+        else if (t.equals("Share")) doShare();
+        else if (t.equals("Compress to ZIP")) doCompress();
+        else if (t.equals("Extract ZIP")) doExtract();
+        else if (t.equals("Open with")) openWith();
+        else if (t.equals("Open in Nijatva app")) openInSibling();
+        else if (t.equals("Save as")) saveAs();
+        else if (t.startsWith("Paste here")) doPaste();
+        else if (t.equals("App Manager")) startActivity(new Intent(this, AppManagerActivity.class));
+        else if (t.equals("Storage analysis")) startActivity(new Intent(this, StorageAnalysisActivity.class));
+        else if (t.equals("Default apps")) startActivity(new Intent(this, MimeTypesActivity.class));
+        else if (t.equals("Recycle Bin")) startActivity(new Intent(this, RecycleBinActivity.class));
+        else if (t.equals("Settings")) startActivity(new Intent(this, FilesSettingsActivity.class));
     }
 
     private void sortDialog() {
@@ -537,6 +684,127 @@ public class BrowserActivity extends Activity {
     }
 
     /** Share selected files. */
+    /** Rename a single selected file. */
+    private void doRename() {
+        final List<File> files = selectedFiles();
+        if (files.size() != 1) { toast("Select one file to rename"); return; }
+        final File f = files.get(0);
+        final EditText in = new EditText(this);
+        in.setText(f.getName());
+        in.setSelection(f.getName().length());
+        Dlg.b(this)
+                .setTitle("Rename")
+                .setView(in)
+                .setPositiveButton("Rename", (d, w) -> {
+                    final String nn = in.getText().toString().trim();
+                    if (nn.isEmpty() || nn.equals(f.getName())) return;
+                    new Thread(() -> {
+                        String msg;
+                        try {
+                            File dest = new File(f.getParentFile(), Fm.uniqueName(f.getParentFile(), nn));
+                            msg = f.renameTo(dest) ? "Renamed to " + dest.getName() : "Could not rename";
+                        } catch (Exception e) {
+                            msg = "Could not rename";
+                        }
+                        final String m = msg;
+                        runOnUiThread(() -> { toast(m); exitSelection(); });
+                    }).start();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Hand the selected file to the matching Nijatva app, when it is installed. */
+    private void openInSibling() {
+        final List<File> files = selectedFiles();
+        if (files.isEmpty()) { toast("Select a file first"); return; }
+        final File f = files.get(0);
+        final String uri = FmProvider.uriFor(f).toString();
+        final String mime = Fm.mimeOf(f.getName());
+        final int cat = Fm.catOf(f.getName());
+
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> runs = new ArrayList<>();
+
+        if (cat == Fm.CAT_IMAGE) {
+            if (NijatvaMediaIntents.isInstalled(this, NijatvaMediaIntents.GALLERY)) {
+                labels.add("Nijatva Gallery");
+                runs.add(() -> NijatvaMediaIntents.openImage(this, uri, mime));
+            }
+            if (NijatvaMediaIntents.isInstalled(this, NijatvaMediaIntents.PHOTOS)) {
+                labels.add("Nijatva Photos");
+                runs.add(() -> NijatvaMediaIntents.openImage(this, uri, mime));
+            }
+            if (NijatvaMediaIntents.isInstalled(this, NijatvaMediaIntents.PHOTO_EDITOR)) {
+                labels.add("Edit in Nijatva Photo Editor");
+                runs.add(() -> NijatvaMediaIntents.editImage(this, uri, mime));
+            }
+        } else if (cat == Fm.CAT_VIDEO) {
+            if (NijatvaMediaIntents.isInstalled(this, NijatvaMediaIntents.VIDEO_PLAYER)) {
+                labels.add("Nijatva Video Player");
+                runs.add(() -> NijatvaMediaIntents.playVideo(this, uri, mime));
+            }
+        } else if (cat == Fm.CAT_AUDIO) {
+            if (NijatvaMediaIntents.isInstalled(this, NijatvaMediaIntents.MUSIC_PLAYER)) {
+                labels.add("Nijatva Music Player");
+                runs.add(() -> NijatvaMediaIntents.playAudio(this, uri, mime));
+            }
+        }
+
+        labels.add("System chooser");
+        runs.add(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(FmProvider.uriFor(f), mime);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(i, "Open with"));
+            } catch (Exception e) { toast("No app found"); }
+        });
+
+        if (labels.size() == 1) toast("No Nijatva app installed for this file type");
+
+        Dlg.b(this)
+                .setTitle("Open in")
+                .setItems(labels.toArray(new String[0]), (d, w) -> runs.get(w).run())
+                .show();
+    }
+
+    /** MD5 / SHA-1 / SHA-256 of the selected file, computed off the UI thread. */
+    private void showChecksums() {
+        final List<File> fs = selectedFiles();
+        if (fs.isEmpty()) { toast("Select a file"); return; }
+        final File f = fs.get(0);
+        if (f.isDirectory()) { toast("Pick a file, not a folder"); return; }
+        toast("Computing checksums\u2026");
+        new Thread(() -> {
+            String md5 = digest(f, "MD5");
+            String sha1 = digest(f, "SHA-1");
+            String sha256 = digest(f, "SHA-256");
+            final String msg = "File: " + f.getName() + "\n\nMD5\n" + md5
+                    + "\n\nSHA-1\n" + sha1 + "\n\nSHA-256\n" + sha256;
+            runOnUiThread(() -> Dlg.b(this).setTitle("Checksums").setMessage(msg)
+                    .setPositiveButton("OK", null).show());
+        }).start();
+    }
+
+    private String digest(File f, String algo) {
+        java.io.InputStream in = null;
+        try {
+            in = new java.io.FileInputStream(f);
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance(algo);
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest()) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "unavailable";
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+        }
+    }
+
     private void doShare() {
         List<File> files = selectedFiles();
         if (files.isEmpty()) { toast("Select files to share"); return; }
@@ -855,14 +1123,40 @@ public class BrowserActivity extends Activity {
     private void doDelete() {
         final List<File> files = selectedFiles();
         if (files.isEmpty()) return;
-        if (Store.recycleConfirm(this)) {
-            Dlg.b(this)
-                    .setTitle("Move to Recycle Bin?")
-                    .setMessage(files.size() + " item(s) will be moved to the Recycle Bin.")
-                    .setPositiveButton("Move", (d, w) -> recycleAll(files))
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        } else recycleAll(files);
+        final boolean permanent = Store.deleteMode(this) == 1;
+        if (!Store.confirmDelete(this)) {
+            if (permanent) deletePermanently(files); else recycleAll(files);
+            return;
+        }
+        Dlg.b(this)
+                .setTitle(permanent ? "Delete permanently?" : "Move to Recycle Bin?")
+                .setMessage(permanent
+                        ? files.size() + " item(s) will be deleted permanently. This cannot be undone."
+                        : files.size() + " item(s) will be moved to the Recycle Bin, where you can restore them.")
+                .setPositiveButton(permanent ? "Delete" : "Move", (d, w) -> {
+                    if (permanent) deletePermanently(files); else recycleAll(files);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Permanent delete, on a worker thread. */
+    private void deletePermanently(final List<File> files) {
+        toast("Deleting\u2026");
+        new Thread(() -> {
+            int n = 0;
+            for (File f : files) if (deleteTree(f)) n++;
+            final int done = n;
+            runOnUiThread(() -> { toast(done + " deleted"); exitSelection(); });
+        }).start();
+    }
+
+    private boolean deleteTree(File f) {
+        if (f.isDirectory()) {
+            File[] arr = f.listFiles();
+            if (arr != null) for (File c : arr) deleteTree(c);
+        }
+        return f.delete();
     }
 
     private void recycleAll(final List<File> files) {
@@ -906,6 +1200,12 @@ public class BrowserActivity extends Activity {
     private void openFile(File f) {
         int cat = Fm.catOf(f.getName());
         if (cat == Fm.CAT_IMAGE || cat == Fm.CAT_VIDEO || cat == Fm.CAT_AUDIO) { openMedia(f); return; }
+        if (Fm.ext(f.getName()).equals("zip")) {
+            Intent z = new Intent(this, ArchiveViewerActivity.class);
+            z.putExtra("path", f.getAbsolutePath());
+            startActivity(z);
+            return;
+        }
         if (Fm.ext(f.getName()).equals("pdf")) {
             Intent p = new Intent(this, PdfViewerActivity.class);
             p.putExtra("path", f.getAbsolutePath());
@@ -1046,8 +1346,20 @@ public class BrowserActivity extends Activity {
     }
 
     class Adapter extends BaseAdapter {
+        private int folderIcon(String name) {
+            String n = name.toLowerCase(java.util.Locale.US);
+            if (n.contains("dcim") || n.contains("camera")) return R.drawable.ic_folder_camera;
+            if (n.contains("download")) return R.drawable.ic_folder_download;
+            if (n.contains("movie") || n.contains("video")) return R.drawable.ic_folder_film;
+            if (n.contains("music") || n.contains("audio") || n.contains("podcast")
+                    || n.contains("ringtone") || n.contains("recording")) return R.drawable.ic_folder_music;
+            if (n.contains("document") || n.contains("doc")) return R.drawable.ic_folder_doc;
+            if (n.contains("picture") || n.contains("photo") || n.contains("screenshot")) return R.drawable.ic_folder_image;
+            return R.drawable.ic_folder;
+        }
+
         private int iconFor(Item it) {
-            if (it.isDir) return R.drawable.ic_folder_blue;
+            if (it.isDir) return folderIcon(it.name);
             switch (Fm.catOf(it.name)) {
                 case Fm.CAT_IMAGE: return R.drawable.ic_cat_images;
                 case Fm.CAT_AUDIO: return R.drawable.ic_cat_audio;
@@ -1102,6 +1414,7 @@ public class BrowserActivity extends Activity {
                 name.setMaxLines(2);
                 name.setPadding(0, Ui.dp(BrowserActivity.this, 10), 0, 0);
                 card.addView(name);
+                Ui.press(card);
                 if (it.isDir) {
                     TextView sub = Ui.text(BrowserActivity.this, it.sub.split("\\|")[0].trim(), 11, MainActivity.SUB, false);
                     sub.setGravity(Gravity.CENTER);
@@ -1110,8 +1423,13 @@ public class BrowserActivity extends Activity {
                 return card;
             }
 
+            final boolean compact = viewMode == 3;
             LinearLayout row = Ui.row(BrowserActivity.this);
-            row.setPadding(Ui.dp(BrowserActivity.this, 16), Ui.dp(BrowserActivity.this, 10), Ui.dp(BrowserActivity.this, 12), Ui.dp(BrowserActivity.this, 10));
+            if (compact) {
+                row.setPadding(Ui.dp(BrowserActivity.this, 14), Ui.dp(BrowserActivity.this, 6), Ui.dp(BrowserActivity.this, 10), Ui.dp(BrowserActivity.this, 6));
+            } else {
+                row.setPadding(Ui.dp(BrowserActivity.this, 16), Ui.dp(BrowserActivity.this, 10), Ui.dp(BrowserActivity.this, 12), Ui.dp(BrowserActivity.this, 10));
+            }
             row.setBackgroundColor(sel ? Ui.selectedBg(BrowserActivity.this) : MainActivity.BG);
 
             ImageView glyph = new ImageView(BrowserActivity.this);
@@ -1123,15 +1441,18 @@ public class BrowserActivity extends Activity {
             } else {
                 glyph.setImageResource(iconFor(it));
             }
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(BrowserActivity.this, 46), Ui.dp(BrowserActivity.this, 46));
-            glp.setMargins(0, 0, Ui.dp(BrowserActivity.this, 16), 0);
+            int iconDp = compact ? 30 : 46;
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(BrowserActivity.this, iconDp), Ui.dp(BrowserActivity.this, iconDp));
+            glp.setMargins(0, 0, Ui.dp(BrowserActivity.this, compact ? 12 : 16), 0);
             row.addView(glyph, glp);
 
             LinearLayout col = Ui.col(BrowserActivity.this);
             col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView name = Ui.text(BrowserActivity.this, it.name, 16, MainActivity.TEXT, true);
-            TextView sub = Ui.text(BrowserActivity.this, it.sub, 13, MainActivity.SUB, false);
-            sub.setPadding(0, Ui.dp(BrowserActivity.this, 3), 0, 0);
+            TextView name = Ui.text(BrowserActivity.this, it.name, compact ? 14 : 16, MainActivity.TEXT, true);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            TextView sub = Ui.text(BrowserActivity.this, it.sub, compact ? 11 : 13, MainActivity.SUB, false);
+            sub.setPadding(0, Ui.dp(BrowserActivity.this, compact ? 1 : 3), 0, 0);
             col.addView(name);
             col.addView(sub);
             row.addView(col);
@@ -1141,7 +1462,17 @@ public class BrowserActivity extends Activity {
                 s.setPadding(Ui.dp(BrowserActivity.this, 8), 0, 0, 0);
                 row.addView(s);
             }
-            row.addView(Ui.text(BrowserActivity.this, "\u203A", 22, MainActivity.SUB, false));
+            if (sel) {
+                TextView tick = Ui.text(BrowserActivity.this, "\u2713", 15, 0xFF111111, true);
+                tick.setGravity(Gravity.CENTER);
+                tick.setBackground(Ui.round(MainActivity.BLUE, 12, BrowserActivity.this, 0, 0));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.dp(BrowserActivity.this, 24), Ui.dp(BrowserActivity.this, 24));
+                tlp.setMargins(0, 0, Ui.dp(BrowserActivity.this, 10), 0);
+                row.addView(tick, tlp);
+            } else if (it.isDir) {
+                row.addView(Ui.text(BrowserActivity.this, "\u203A", 22, MainActivity.SUB, false));
+            }
+            Ui.press(row);
             return row;
         }
     }

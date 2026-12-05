@@ -38,6 +38,9 @@ import java.util.zip.ZipOutputStream;
 /** Core helpers: categories, sizes, storage stats, recycle bin, permissions, zip. */
 public final class Fm {
 
+    /** Mirrors the "Folders first" setting; set on each screen's onResume. */
+    public static boolean foldersFirst = true;
+
     public static final int CAT_IMAGE = 0, CAT_AUDIO = 1, CAT_VIDEO = 2, CAT_DOC = 3, CAT_APK = 4, CAT_OTHER = 5;
 
     private static final String[] IMG = {"jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg"};
@@ -140,7 +143,7 @@ public final class Fm {
         List<File> out = new ArrayList<>(Arrays.asList(arr));
         Collections.sort(out, new Comparator<File>() {
             public int compare(File a, File b) {
-                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                if (a.isDirectory() != b.isDirectory() && foldersFirst) return a.isDirectory() ? -1 : 1;
                 return a.getName().compareToIgnoreCase(b.getName());
             }
         });
@@ -238,6 +241,7 @@ public final class Fm {
     }
 
     public static boolean hasStorageAccess(Context ctx) {
+        if (hasFullAccess(ctx)) return true;
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) return true;
         if (Build.VERSION.SDK_INT >= 33) {
             return ctx.checkSelfPermission("android.permission.READ_MEDIA_IMAGES") == PackageManager.PERMISSION_GRANTED
@@ -594,7 +598,7 @@ public final class Fm {
     public static void sort(List<File> files, final int mode, final boolean asc) {
         Collections.sort(files, new Comparator<File>() {
             public int compare(File a, File b) {
-                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                if (a.isDirectory() != b.isDirectory() && foldersFirst) return a.isDirectory() ? -1 : 1;
                 int r;
                 switch (mode) {
                     case 1: r = a.getName().compareToIgnoreCase(b.getName()); break;

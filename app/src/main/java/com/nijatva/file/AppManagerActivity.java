@@ -72,7 +72,15 @@ public class AppManagerActivity extends Activity {
     private void load() {
         new Thread(() -> {
             PackageManager pm = getPackageManager();
-            List<ApplicationInfo> all = pm.getInstalledApplications(0);
+            Intent launcher = new Intent(Intent.ACTION_MAIN, null);
+            launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<android.content.pm.ResolveInfo> resolved = pm.queryIntentActivities(launcher, 0);
+            List<ApplicationInfo> all = new ArrayList<>();
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (android.content.pm.ResolveInfo ri : resolved) {
+                ApplicationInfo ai = ri.activityInfo.applicationInfo;
+                if (seen.add(ai.packageName)) all.add(ai);
+            }
             final List<AppEntry> apps = new ArrayList<>();
             for (ApplicationInfo ai : all) {
                 AppEntry e = new AppEntry();

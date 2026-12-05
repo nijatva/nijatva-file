@@ -6,6 +6,7 @@
         <item name="android:windowBackground">#000000</item>
         <item name="android:colorAccent">#F59E0B</item>
         <item name="android:alertDialogTheme">@style/AppDialogTheme</item>
+        <item name="android:windowAnimationStyle">@style/AppWindowAnim</item>
     </style>
 
     <!-- Every AlertDialog: dark rounded card, white text, accent buttons -->
@@ -20,6 +21,13 @@
         <item name="android:backgroundDimAmount">0.6</item>
         <item name="android:windowMinWidthMajor">86%</item>
         <item name="android:windowMinWidthMinor">86%</item>
+    </style>
+
+    <style name="AppWindowAnim">
+        <item name="android:activityOpenEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityOpenExitAnimation">@android:anim/fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@android:anim/fade_out</item>
     </style>
 
 </resources>

@@ -102,6 +102,14 @@ public class TextEditorActivity extends Activity {
         header.addView(save);
         root.addView(header);
 
+        // Files opened from another app are edited as a temporary copy.
+        if (file.getAbsolutePath().contains("/cache/incoming/")) {
+            TextView warn = Ui.text(this, "Temporary copy \u2014 Save keeps changes here, not in the original file.", 11, 0xFF111111, false);
+            warn.setBackgroundColor(0xFFF59E0B);
+            warn.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+            root.addView(warn);
+        }
+
         editor = new EditText(this);
         editor.setBackgroundColor(MainActivity.BG);
         editor.setTextColor(MainActivity.TEXT);

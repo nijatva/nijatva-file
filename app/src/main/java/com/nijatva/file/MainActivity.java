@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
 
     private TextView storageLine, photosSub, videosSub, audioSub, docsSub, apksSub, archivesSub;
     private SegmentedBar segBar;
+    private TextView usedPct, deepCleanLabel;
+    private final TextView[] legendVals = new TextView[6];
     private TextView legend;
     private String lastSig;
     private boolean hadAccess;
@@ -52,11 +54,31 @@ public class MainActivity extends Activity {
         }
         refresh();
         autoCleanTrash();
+
+        // default landing page: Home (0), Browse (1) or the last folder (2)
+        int landing = Store.landingPage(this);
+        if (landing == 1) {
+            openDir(Environment.getExternalStorageDirectory());
+            finish();
+            return;
+        }
+        if (landing == 2) {
+            String last = Store.lastDir(this);
+            File lf = last.isEmpty() ? null : new File(last);
+            if (lf != null && lf.isDirectory()) {
+                openDir(lf);
+                finish();
+                return;
+            }
+        }
     }
 
     private void autoCleanTrash() {
         new Thread(() -> {
-            try { Fm.purgeOldTrash(this, Store.trashDays(this)); } catch (Exception ignored) { }
+            try {
+                int days = Store.trashDays(this);
+                if (days > 0) Fm.purgeOldTrash(this, days);   // 0 = never auto-empty
+            } catch (Exception ignored) { }
         }).start();
     }
 
@@ -77,109 +99,278 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         LinearLayout body = Ui.col(this);
-        body.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 16));
+        body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 18));
         sv.addView(body);
         sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(sv);
 
         if (!Fm.hasFullAccess(this) || !Fm.hasStorageAccess(this)) body.addView(accessBanner());
 
-        // top icons
-        LinearLayout top = Ui.row(this);
-        top.setGravity(Gravity.END);
-        top.addView(iconBtn("\uD83D\uDD0D", v -> openSearch()));
-        top.addView(iconBtn("\u22EE", this::homeMenu));
-        body.addView(top);
+        body.addView(headerBar());
+        body.addView(searchBar());
+        body.addView(storageCard());
 
-        // title
-        TextView title = Ui.text(this, "Nijatva File", 30, TEXT, true);
-        title.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 14));
-        body.addView(title);
-
-        // storage card
-        LinearLayout card = Ui.col(this);
-        card.setBackground(Ui.round(CARD, 16, this, 0, 0));
-        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 18));
-        card.addView(Ui.text(this, "All files", 13, TEXT, true));
-        LinearLayout line = Ui.row(this);
-        line.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        storageLine = Ui.text(this, "\u2014", 26, TEXT, true);
-        line.addView(storageLine);
-        card.addView(line);
-        segBar = new SegmentedBar(this);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 10));
-        slp.setMargins(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
-        segBar.setLayoutParams(slp);
-        segBar.setTrackColor(Ui.dividerColor(this));
-        card.addView(segBar);
-        card.addView(legendRow());
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.setMargins(0, 0, 0, Ui.dp(this, 16));
-        card.setLayoutParams(clp);
-        body.addView(card);
-        body.addView(chipRow());
-
-        // categories 3 x 2
-        body.addView(catRow(
-                tile("Photos", R.drawable.ic_cat_images, 0xFFFF5252, () -> openCategory(Fm.CAT_IMAGE), t -> photosSub = t),
-                tile("Videos", R.drawable.ic_cat_videos, 0xFF7C4DFF, () -> openCategory(Fm.CAT_VIDEO), t -> videosSub = t),
-                tile("Audio", R.drawable.ic_cat_audio, 0xFF00BCD4, () -> openCategory(Fm.CAT_AUDIO), t -> audioSub = t)));
+        body.addView(sectionLabel("ALL FILE CATEGORIES (12)", "Tap any category to filter"));
+        body.addView(catGrid());
         body.addView(gap(10));
-        body.addView(catRow(
-                tile("Documents", R.drawable.ic_cat_documents, 0xFF2196F3, () -> openCategory(Fm.CAT_DOC), t -> docsSub = t),
-                tile("APKs", R.drawable.ic_cat_apk, 0xFF4CAF50, () -> openCategory(Fm.CAT_APK), t -> apksSub = t),
-                tile("Archives", R.drawable.ic_cat_archive, 0xFFFFC107, () -> openCategory(Fm.CAT_OTHER), t -> archivesSub = t)));
-        body.addView(gap(20));
+        body.addView(sectionLabel("STORAGE LOCATIONS & MOUNTS", null));
+        body.addView(sourcesCard());
+        body.addView(gap(10));
+        body.addView(sectionLabel("BOOKMARKS", null));
+        body.addView(bookmarksCard());
 
-        // Sources
-        body.addView(sectionHeader("Sources", () -> toast("Sources")));
-        LinearLayout sourcesCard = sectionCard(
-                rowItem(R.drawable.ic_cat_netaccess, 0xFF2F80ED, "Bluetooth", null, () -> toast("Bluetooth")),
-                rowItem(R.drawable.ic_cat_downloads, 0xFF22C55E, "Downloads", null,
-                        () -> openDir(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))));
-        for (final File sd : Fm.externalRoots(this)) {
-            sourcesCard.addView(rowItem(R.drawable.ic_folder_blue, 0, sd.getName(), null, () -> openDir(sd)));
-        }
-        sourcesCard.addView(rowItem(0, 0, "Add source", null, () -> addSource()));
-        body.addView(sourcesCard);
-        body.addView(gap(18));
-
-        // Quick access
-        body.addView(sectionHeader("Quick access", () -> toast("Quick access")));
-        LinearLayout quickCard = sectionCard();
-        int pinned = 0;
-        for (String sp : Store.starred(this)) {
-            File pf = new File(sp);
-            if (pf.isDirectory() && pf.exists()) {
-                quickCard.addView(rowItem(R.drawable.ic_folder_blue, 0, pf.getName(), pf.getAbsolutePath(), () -> openDir(pf)));
-                pinned++;
-            }
-        }
-        if (pinned == 0) quickCard.addView(rowItem(0, 0, "Add folders", "Star a folder to pin it here", () -> toast("Open a folder, long-press \u2192 Star")));
-        else quickCard.addView(rowItem(0, 0, "Add folders", null, () -> toast("Star a folder to pin it here")));
-        body.addView(quickCard);
-        body.addView(gap(18));
-
-        // Tag
-        body.addView(sectionHeader("Tag", () -> toast("Tags")));
-        body.addView(gap(20));
-
-        // bottom nav
         root.addView(bottomNav());
         setContentView(root);
     }
 
+    private LinearLayout headerBar() {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 12));
+
+        LinearLayout mark = Ui.col(this);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(Ui.round(0x26E06D43, 12, this, 0, 0));
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.ic_folder);
+        ic.setColorFilter(BLUE);
+        mark.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        row.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+
+        TextView t = Ui.text(this, "Nijatva File", 19, TEXT, true);
+        t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(t);
+
+        TextView pill = Ui.text(this, "\u25CF Offline \u00B7 Zero-GMS", 9, 0xFF22C55E, true);
+        pill.setBackground(Ui.round(0x1A22C55E, 20, this, 1, 0x3322C55E));
+        pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 5), Ui.dp(this, 9), Ui.dp(this, 5));
+        row.addView(pill);
+        return row;
+    }
+
+    private LinearLayout searchBar() {
+        LinearLayout bar = Ui.row(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(Ui.round(CARD, 12, this, 1, Ui.dividerColor(this)));
+        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
+        TextView mag = Ui.text(this, "\u2315", 17, SUB, false);
+        mag.setPadding(0, 0, Ui.dp(this, 8), 0);
+        bar.addView(mag);
+        TextView hint = Ui.text(this, "Instant search \u2014 .docx, .xlsx, .apk\u2026", 13, SUB, false);
+        hint.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(hint);
+        bar.setOnClickListener(v -> openSearch());
+        Ui.press(bar);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 12);
+        bar.setLayoutParams(lp);
+        return bar;
+    }
+
+    private LinearLayout storageCard() {
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(CARD, 16, this, 1, Ui.dividerColor(this)));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(this, "Internal Storage", 14, TEXT, true));
+        TextView chip = Ui.text(this, "UFS 3.1", 8, SUB, true);
+        chip.setBackground(Ui.round(0x14FFFFFF, 6, this, 0, 0));
+        chip.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = Ui.dp(this, 8);
+        head.addView(chip, clp);
+        usedPct = Ui.text(this, "\u2014", 20, BLUE, true);
+        usedPct.setGravity(Gravity.END);
+        usedPct.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(usedPct);
+        card.addView(head);
+
+        storageLine = Ui.text(this, "\u2014", 11, SUB, false);
+        storageLine.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
+        card.addView(storageLine);
+
+        segBar = new SegmentedBar(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 8));
+        slp.setMargins(0, 0, 0, Ui.dp(this, 4));
+        segBar.setLayoutParams(slp);
+        segBar.setTrackColor(Ui.dividerColor(this));
+        card.addView(segBar);
+
+        card.addView(legendGrid());
+        card.addView(deepCleanRow());
+
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp2.bottomMargin = Ui.dp(this, 4);
+        card.setLayoutParams(clp2);
+        return card;
+    }
+
+    private LinearLayout legendGrid() {
+        LinearLayout wrap = Ui.col(this);
+        wrap.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 10));
+        String[] labels = {"Photos", "Videos", "Audio", "Docs", "APKs", "Archives"};
+        int[] dots = {0xFFFF5252, 0xFF7C4DFF, 0xFF00BCD4, 0xFF2196F3, 0xFF4CAF50, 0xFFFFC107};
+        for (int r = 0; r < 3; r++) {
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
+            for (int c = 0; c < 2; c++) {
+                final int i = r * 2 + c;
+                LinearLayout cell = Ui.row(this);
+                cell.setGravity(Gravity.CENTER_VERTICAL);
+                cell.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                android.view.View dot = new android.view.View(this);
+                dot.setBackground(Ui.round(dots[i], 4, this, 0, 0));
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 8), Ui.dp(this, 8));
+                dlp.rightMargin = Ui.dp(this, 8);
+                cell.addView(dot, dlp);
+                TextView l = Ui.text(this, labels[i], 11, SUB, false);
+                l.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                cell.addView(l);
+                TextView v = Ui.text(this, "\u2014", 11, TEXT, true);
+                legendVals[i] = v;
+                cell.addView(v);
+                row.addView(cell);
+            }
+            wrap.addView(row);
+        }
+        return wrap;
+    }
+
+    private LinearLayout deepCleanRow() {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Ui.round(0x1FE06D43, 12, this, 1, 0x55E06D43));
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.ic_cat_clean);
+        row.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+        TextView t = Ui.text(this, "Deep Clean & Junk Analyzer", 13, BLUE, true);
+        t.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(t);
+        deepCleanLabel = Ui.text(this, "\u2192", 13, BLUE, true);
+        row.addView(deepCleanLabel);
+        row.setOnClickListener(v -> startActivity(new Intent(this, CleanActivity.class)));
+        Ui.press(row);
+        return row;
+    }
+
+    private LinearLayout sectionLabel(String title, String hint) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 8));
+        TextView t = Ui.text(this, title, 11, SUB, true);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(t);
+        if (hint != null) row.addView(Ui.text(this, hint, 10, 0xFF6B7280, false));
+        return row;
+    }
+
+    private LinearLayout catGrid() {
+        LinearLayout wrap = Ui.col(this);
+        String[] names = {"Photos", "Videos", "Music", "Word Docs", "Excel", "PDF/eBook",
+                "Slides/PPT", "Archives", "APKs/Apps", "Code/Text", "Downloads", "Safe Vault"};
+        int[] icons = {R.drawable.ic_cat_images, R.drawable.ic_cat_videos, R.drawable.ic_cat_audio,
+                R.drawable.ic_cat_documents, R.drawable.ic_cat_documents, R.drawable.ic_cat_documents,
+                R.drawable.ic_cat_documents, R.drawable.ic_cat_archive, R.drawable.ic_cat_apk,
+                R.drawable.ic_cat_file, R.drawable.ic_cat_downloads, R.drawable.ic_cat_safefolder};
+        for (int r = 0; r < 3; r++) {
+            LinearLayout row = Ui.row(this);
+            for (int c = 0; c < 4; c++) {
+                final int i = r * 4 + c;
+                final int cat = i == 0 ? Fm.CAT_IMAGE : i == 1 ? Fm.CAT_VIDEO : i == 2 ? Fm.CAT_AUDIO
+                        : i == 7 ? Fm.CAT_OTHER : i == 8 ? Fm.CAT_APK : Fm.CAT_DOC;
+                TextView sub = Ui.text(this, i == 11 ? "AES-256" : "\u2014", 9, SUB, false);
+                if (i == 0) photosSub = sub;
+                else if (i == 1) videosSub = sub;
+                else if (i == 2) audioSub = sub;
+                else if (i == 3) docsSub = sub;
+                else if (i == 8) apksSub = sub;
+                else if (i == 7) archivesSub = sub;
+                Runnable act;
+                if (i == 10) act = () -> openDir(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+                else if (i == 11) act = () -> Vault.open(MainActivity.this);
+                else act = () -> openCategory(cat);
+                row.addView(catTile(names[i], icons[i], sub, act));
+            }
+            wrap.addView(row);
+        }
+        return wrap;
+    }
+
+    private LinearLayout catTile(String label, int iconRes, TextView sub, final Runnable onClick) {
+        LinearLayout card = Ui.col(this);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(Ui.round(CARD, 14, this, 1, Ui.dividerColor(this)));
+        card.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), Ui.dp(this, 6));
+        card.setLayoutParams(lp);
+
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(iconRes);
+        ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
+
+        TextView t = Ui.text(this, label, 10, TEXT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(1);
+        t.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(t);
+        sub.setGravity(Gravity.CENTER);
+        card.addView(sub);
+
+        card.setOnClickListener(v -> onClick.run());
+        Ui.press(card);
+        return card;
+    }
+
+    private LinearLayout sourcesCard() {
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(CARD, 14, this, 1, Ui.dividerColor(this)));
+        long[] st = Fm.storage();
+        card.addView(rowItem(R.drawable.ic_folder, 0, "Internal Storage", "/storage/emulated/0", () -> openDir(Environment.getExternalStorageDirectory())));
+        for (final File sd : Fm.externalRoots(this)) {
+            card.addView(rowItem(R.drawable.ic_folder, 0, sd.getName(), sd.getAbsolutePath(), () -> openDir(sd)));
+        }
+        card.addView(rowItem(R.drawable.ic_cat_downloads, 0, "Downloads",
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getAbsolutePath(),
+                () -> openDir(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))));
+        card.addView(rowItem(0, 0, "Add source", null, () -> addSource()));
+        return card;
+    }
+
+    private LinearLayout bookmarksCard() {
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(CARD, 14, this, 1, Ui.dividerColor(this)));
+        int pinned = 0;
+        for (String sp : Store.starred(this)) {
+            File pf = new File(sp);
+            if (pf.exists()) {
+                card.addView(rowItem(R.drawable.ic_folder, 0, pf.getName(), pf.getAbsolutePath(), () -> openDir(pf)));
+                pinned++;
+            }
+        }
+        if (pinned == 0) {
+            card.addView(rowItem(0, 0, "Add folders", "Star a folder to pin it here", () -> toast("Open a folder, long-press \u2192 Star")));
+        }
+        return card;
+    }
+
+
     private LinearLayout bottomNav() {
         LinearLayout nav = Ui.row(this);
+        nav.setBackgroundColor(CARD);
         try { nav.setElevation(Ui.dp(this, 8)); } catch (Exception ignored) { }
-        nav.setBackgroundColor(0xE6111111);
-        nav.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12));
-        nav.addView(navItem("\u25F4", "Recent", false, () -> {
-            Intent i = new Intent(this, BrowserActivity.class);
-            i.putExtra("newfiles", true);
-            startActivity(i);
-        }));
-        nav.addView(navItem("\uD83D\uDCC1", "Files", true, () -> openDir(Environment.getExternalStorageDirectory())));
+        nav.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 11));
+        nav.addView(navItem("\u2302", "Home", true, this::refresh));
+        nav.addView(navItem("\uD83D\uDCC1", "Browse", false, () -> openDir(Environment.getExternalStorageDirectory())));
+        nav.addView(navItem("\u26A1", "Network & Tools", false, () -> startActivity(new Intent(this, ToolsActivity.class))));
+        nav.addView(navItem("\u2699", "Settings", false, () -> openSettings()));
         return nav;
     }
 
@@ -379,6 +570,14 @@ public class MainActivity extends Activity {
         });
     }
 
+    private long dirSizeQuiet(File f) {
+        long t = 0;
+        File[] arr = f.listFiles();
+        if (arr == null) return 0;
+        for (File c : arr) t += c.isDirectory() ? dirSizeQuiet(c) : c.length();
+        return t;
+    }
+
     private long catSize(int cat) {
         long t = 0;
         for (File f : Fm.byCategory(this, cat)) t += f.length();
@@ -408,6 +607,7 @@ public class MainActivity extends Activity {
         lp.setMargins(0, 0, Ui.dp(this, 8), 0);
         t.setLayoutParams(lp);
         t.setOnClickListener(v -> action.run());
+        Ui.press(t);
         return t;
     }
 
@@ -418,14 +618,29 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        Fm.foldersFirst = Store.foldersFirst(this);
         long[] s = Fm.storage();
         long used = s[0] - s[1];
         int pct = s[0] > 0 ? (int) (used * 100 / s[0]) : 0;
+        if (usedPct != null) usedPct.setText(pct + "%");
         if (storageLine != null) {
-            storageLine.setText(Fm.fmtSize(used) + "  |  " + Fm.fmtSize(s[0]));
+            storageLine.setText(Fm.fmtSize(used) + " used of " + Fm.fmtSize(s[0]) + "  \u00B7  " + Fm.fmtSize(s[1]) + " Free");
         }
 
         new Thread(() -> {
+            long si = catSize(Fm.CAT_IMAGE), sv = catSize(Fm.CAT_VIDEO), sa = catSize(Fm.CAT_AUDIO),
+                 sd = catSize(Fm.CAT_DOC), sp = catSize(Fm.CAT_APK);
+            final long zsi = si, zsv = sv, zsa = sa, zsd = sd, zsp = sp;
+            long known = si + sv + sa + sd + sp;
+            long other = Math.max(0, used - known);
+            final long fsi = si, fsv = sv, fsa = sa, fsd = sd, fsp = sp, fother = other;
+            runOnUiThread(() -> {
+                if (segBar != null) {
+                    segBar.setSegments(
+                            new int[]{0xFFFF5252, 0xFF7C4DFF, 0xFF00BCD4, 0xFF2196F3, 0xFF4CAF50, 0xFF78909C, Ui.dividerColor(this)},
+                            new float[]{fsi, fsv, fsa, fsd, fsp, fother, s[1]});
+                }
+            });
             final String[] out = new String[6];
             try {
                 out[0] = String.valueOf(Fm.byCategory(this, Fm.CAT_IMAGE).size());
@@ -436,13 +651,28 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
             out[5] = String.valueOf(countArchives());
+            final long zarch = catSize(Fm.CAT_OTHER);
+            long junk = 0;
+            try {
+                junk += dirSizeQuiet(getCacheDir());
+                if (getExternalCacheDir() != null) junk += dirSizeQuiet(getExternalCacheDir());
+                junk += dirSizeQuiet(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), ".tmp"));
+            } catch (Exception ignored) { }
+            final long zjunk = junk;
             runOnUiThread(() -> {
-                if (photosSub != null) photosSub.setText(out[0]);
-                if (videosSub != null) videosSub.setText(out[1]);
-                if (audioSub != null) audioSub.setText(out[2]);
-                if (docsSub != null) docsSub.setText(out[3]);
-                if (apksSub != null) apksSub.setText(out[4]);
-                if (archivesSub != null) archivesSub.setText(out[5]);
+                if (photosSub != null) photosSub.setText(out[0] + " files");
+                if (videosSub != null) videosSub.setText(out[1] + " files");
+                if (audioSub != null) audioSub.setText(out[2] + " files");
+                if (docsSub != null) docsSub.setText(out[3] + " files");
+                if (apksSub != null) apksSub.setText(out[4] + " files");
+                if (archivesSub != null) archivesSub.setText(out[5] + " files");
+                if (legendVals[0] != null) legendVals[0].setText(Fm.fmtSize(this, zsi));
+                if (legendVals[1] != null) legendVals[1].setText(Fm.fmtSize(this, zsv));
+                if (legendVals[2] != null) legendVals[2].setText(Fm.fmtSize(this, zsa));
+                if (legendVals[3] != null) legendVals[3].setText(Fm.fmtSize(this, zsd));
+                if (legendVals[4] != null) legendVals[4].setText(Fm.fmtSize(this, zsp));
+                if (legendVals[5] != null) legendVals[5].setText(Fm.fmtSize(this, zarch));
+                if (deepCleanLabel != null && zjunk > 0) deepCleanLabel.setText(Fm.fmtSize(this, zjunk) + "  \u2192");
             });
         }).start();
     }

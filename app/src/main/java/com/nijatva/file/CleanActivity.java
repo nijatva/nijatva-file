@@ -70,7 +70,6 @@ public class CleanActivity extends Activity {
     private void scan() {
         new Thread(() -> {
             long total = 0;
-            total += sizeOf(new File(Environment.getExternalStorageDirectory(), "Android/data"));
             total += sizeOf(new File(Environment.getExternalStorageDirectory(), "Download"));
             total += matchSize(new File(Environment.getExternalStorageDirectory(), "Download"), new String[]{".tmp", ".log", ".temp", ".bak"});
             total += sizeOf(getExternalCacheDir());

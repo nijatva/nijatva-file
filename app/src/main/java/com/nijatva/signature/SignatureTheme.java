@@ -31,15 +31,16 @@ public final class SignatureTheme {
     public static final int BLACK = 3;
 
     /** Nijatva green: the default accent. */
-    public static final int GREEN = 0xFF1E7A46;
-    public static final int SAFFRON = 0xFFD98431;
-    public static final int INDIGO = 0xFF3F45A8;
+    public static final int GREEN = 0xFFE85D2A;   // Terracotta
+    public static final int SAFFRON = 0xFFEAB308; // Haldi
+    public static final int INDIGO = 0xFF4F46E5;  // Indigo
 
     public static final String[] THEME_NAMES = {"System", "Dark", "Light", "Black"};
     public static final int[] THEME_VALUES = {SYSTEM, DARK, LIGHT, BLACK};
 
-    public static final String[] ACCENT_NAMES = {"Green", "Saffron", "Indigo"};
-    public static final int[] ACCENT_VALUES = {GREEN, SAFFRON, INDIGO};
+    public static final String[] ACCENT_NAMES = {"Terracotta", "Haldi", "Indigo", "Leaf"};
+    public static final int LEAF = 0xFF16A34A;
+    public static final int[] ACCENT_VALUES = {GREEN, SAFFRON, INDIGO, LEAF};
 
     private static final String PREFS = "nijatva_signature";
     private static final String KEY_THEME = "theme";

@@ -39,6 +39,9 @@ public final class Store {
     public static boolean showHidden(Context c) { return p(c).getBoolean("showHidden", false); }
     public static void setShowHidden(Context c, boolean b) { p(c).edit().putBoolean("showHidden", b).apply(); }
 
+    public static boolean animations(Context c) { return p(c).getBoolean("animations", true); }
+    public static void setAnimations(Context c, boolean b) { p(c).edit().putBoolean("animations", b).apply(); }
+
     public static int viewMode(Context c) { return p(c).getInt("viewMode", 0); }
     public static void setViewMode(Context c, int m) { p(c).edit().putInt("viewMode", m).apply(); }
 
@@ -95,9 +98,9 @@ public final class Store {
     public static void setRecentsCaptures(Context c, boolean b) { p(c).edit().putBoolean("recentsCaptures", b).apply(); }
 
     // ---- appearance ----
-    public static int themeMode(Context c) { return p(c).getInt("themeMode", 1); }
+    public static int themeMode(Context c) { return p(c).getInt("themeMode", 3); }
     public static void setThemeMode(Context c, int m) { p(c).edit().putInt("themeMode", m).apply(); }
-    public static int accentMode(Context c) { return p(c).getInt("accentMode", 1); }
+    public static int accentMode(Context c) { return p(c).getInt("accentMode", 0); }
     public static void setAccentMode(Context c, int m) { p(c).edit().putInt("accentMode", m).apply(); }
 
     public static boolean sortAsc(Context c) { return p(c).getBoolean("sortAsc", false); }
@@ -137,4 +140,34 @@ public final class Store {
         for (String k : p(c).getAll().keySet()) if (k.startsWith("mime_")) ed.remove(k);
         ed.apply();
     }
+
+    // ---- prototype settings (16.1 - 16.6) ----
+    public static int landingPage(Context c) { return p(c).getInt("landingPage", 0); }        // 0 Home, 1 Browse, 2 Last
+    public static void setLandingPage(Context c, int v) { p(c).edit().putInt("landingPage", v).apply(); }
+    public static String defaultFolder(Context c) { return p(c).getString("defaultFolder", ""); }
+    public static void setDefaultFolder(Context c, String v) { p(c).edit().putString("defaultFolder", v).apply(); }
+    public static int openMode(Context c) { return p(c).getInt("openMode", 0); }              // 0 built-in, 1 ask, 2 system
+    public static void setOpenMode(Context c, int v) { p(c).edit().putInt("openMode", v).apply(); }
+    public static boolean confirmExit(Context c) { return p(c).getBoolean("confirmExit", false); }
+    public static void setConfirmExit(Context c, boolean v) { p(c).edit().putBoolean("confirmExit", v).apply(); }
+    public static boolean showExt(Context c) { return p(c).getBoolean("showExt", true); }
+    public static void setShowExt(Context c, boolean v) { p(c).edit().putBoolean("showExt", v).apply(); }
+    public static boolean confirmDelete(Context c) { return p(c).getBoolean("confirmDelete", true); }
+    public static void setConfirmDelete(Context c, boolean v) { p(c).edit().putBoolean("confirmDelete", v).apply(); }
+    public static int deleteMode(Context c) { return p(c).getInt("deleteMode", 0); }           // 0 trash, 1 permanent
+    public static void setDeleteMode(Context c, int v) { p(c).edit().putInt("deleteMode", v).apply(); }
+    public static int conflictMode(Context c) { return p(c).getInt("conflictMode", 0); }      // 0 ask,1 keep both,2 replace,3 skip
+    public static void setConflictMode(Context c, int v) { p(c).edit().putInt("conflictMode", v).apply(); }
+    public static boolean foldersFirst(Context c) { return p(c).getBoolean("foldersFirst", true); }
+    public static void setFoldersFirst(Context c, boolean v) { p(c).edit().putBoolean("foldersFirst", v).apply(); }
+    public static boolean biometric(Context c) { return p(c).getBoolean("biometric", false); }
+    public static void setBiometric(Context c, boolean v) { p(c).edit().putBoolean("biometric", v).apply(); }
+    public static int vaultAutoLock(Context c) { return p(c).getInt("vaultAutoLock", 0); }
+    public static void setVaultAutoLock(Context c, int v) { p(c).edit().putInt("vaultAutoLock", v).apply(); }
+    public static boolean hideVaultRecents(Context c) { return p(c).getBoolean("hideVaultRecents", true); }
+    public static void setHideVaultRecents(Context c, boolean v) { p(c).edit().putBoolean("hideVaultRecents", v).apply(); }
+    public static int largeThreshold(Context c) { return p(c).getInt("largeThreshold", 50); }
+    public static void setLargeThreshold(Context c, int v) { p(c).edit().putInt("largeThreshold", v).apply(); }
+    public static String lastDir(Context c) { return p(c).getString("lastDir", ""); }
+    public static void setLastDir(Context c, String v) { p(c).edit().putString("lastDir", v).apply(); }
 }

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -44,6 +45,19 @@ public final class Ui {
     public static int selectedBg(Context c) { return Theme.isDark(c) ? 0xFF2A3A4A : 0xFFD8E6F7; }
     public static int dividerColor(Context c) { return Theme.isDark(c) ? 0xFF2A2A2A : 0xFFE0E0E0; }
     public static int onChip(Context c) { return Theme.isDark(c) ? 0xFFFFFFFF : 0xFF111111; }
+
+    /** Subtle press-in / press-out feedback, works on any view. */
+    public static void press(final View v) {
+        if (!Store.animations(v.getContext())) return;
+        v.setOnTouchListener((view, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start();
+            } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
+            }
+            return false;
+        });
+    }
 
     public static LinearLayout card(Context c) {
         LinearLayout l = col(c);

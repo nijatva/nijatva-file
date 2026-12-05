@@ -10,8 +10,8 @@ android {
         applicationId = "com.nijatva.file"
         minSdk = 23
         targetSdk = 34
-        versionCode = 34
-        versionName = "34.0"
+        versionCode = 48
+        versionName = "48.0"
     }
 
     buildTypes {
