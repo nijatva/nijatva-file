@@ -22,8 +22,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v3
 
-      - name: Assemble
-        run: gradle assembleRelease --no-daemon
+      # assembleDebug, not assembleRelease: the repository commits no keystore, so a CI
+      # release APK is unsigned and njqa rightly reports "no v1 signature block". The debug
+      # APK is signed with the debug key, so every check can actually run.
+      - name: Assemble (debug)
+        run: gradle assembleDebug --no-daemon
 
       - uses: actions/setup-python@v5
         with:
