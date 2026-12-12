@@ -45,7 +45,8 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk -name "*.apk" | head -1)
           echo "checking $APK"
-          python3 .qa/njqa.py apk "$APK" --class utility
+          # This app is the one class allowed to browse the whole storage tree.
+          python3 .qa/njqa.py apk "$APK" --class file-manager
 
       - uses: actions/upload-artifact@v4
         if: always()
