@@ -29,6 +29,9 @@ public final class Store {
         if (on) s.add(path);
         else s.remove(path);
         p(c).edit().putStringSet("starred", s).apply();
+        // Starred files are the ones worth searching for; the hub never sees the whole tree.
+        if (on) Hub.publish(c, path);
+        else Hub.remove(c, path);
     }
 
     // ---- safe folder ----
